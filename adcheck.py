@@ -6,8 +6,8 @@
  
  Usage:
    python3 adcheck.py -dc <DC_IP> -d <DOMAIN> -u <USER> -p <PASS>
-   python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' --ldaps
-   python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' --phases 1,2,3
+   python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u admin -p 'P@ss!' --ldaps
+   python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u admin -p 'P@ss!' --phases 1,2,3
 ██████████████████████████████████████████████████████████████████████████
 """
 
@@ -32,7 +32,7 @@ from lib.phases_structure import (
     phase_6_ous, phase_7_acls, phase_8_gpos,
 )
 from lib.phases_infra import phase_9_domain_controllers, phase_10_dns_records
-from lib.report import generate_excel_report
+from lib.report import generate_markdown_report
 
 
 class ADCheck:
@@ -51,7 +51,7 @@ class ADCheck:
         9: ('Domain Controllers Audit', '_phase_9'),
         10: ('DNS Records Enumeration', '_phase_10'),
         11: ('Default Password Policy', '_phase_11'),
-        12: ('Excel Report Generation', '_phase_12'),
+        12: ('Markdown Report Generation', '_phase_12'),
     }
 
     def __init__(self, args):
@@ -267,10 +267,10 @@ class ADCheck:
     def _phase_12(self):
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         domain_short = self.domain.split('.')[0]
-        excel_path = os.path.join(
-            self.output_dir, f'ADCheck_{domain_short}_{timestamp}.xlsx'
+        md_path = os.path.join(
+            self.output_dir, f'ADCheck_{domain_short}_{timestamp}.md'
         )
-        generate_excel_report(self.data, excel_path)
+        generate_markdown_report(self.data, md_path)
 
     def _save_partial_results(self):
         """Save whatever data we have so far."""
@@ -278,10 +278,10 @@ class ADCheck:
             try:
                 timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
                 domain_short = self.domain.split('.')[0]
-                excel_path = os.path.join(
-                    self.output_dir, f'ADCheck_{domain_short}_{timestamp}_PARTIAL.xlsx'
+                md_path = os.path.join(
+                    self.output_dir, f'ADCheck_{domain_short}_{timestamp}_PARTIAL.md'
                 )
-                generate_excel_report(self.data, excel_path)
+                generate_markdown_report(self.data, md_path)
             except Exception as e:
                 self.log.error(f"Could not save partial results: {e}")
 
@@ -293,16 +293,16 @@ def main():
         epilog="""
 Examples:
   # Full audit
-  python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u administrator -p 'P@ssw0rd!'
+  python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u administrator -p 'P@ssw0rd!'
 
   # LDAPS connection
-  python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' --ldaps
+  python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u admin -p 'P@ss!' --ldaps
 
   # Run specific phases only
-  python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' --phases 1,2,3,12
+  python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u admin -p 'P@ss!' --phases 1,2,3,12
 
   # Custom output directory
-  python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' -o /tmp/audit
+  python3 adcheck.py -dc 10.0.0.1 -d yellowhak.local -u admin -p 'P@ss!' -o /tmp/audit
 
 Phases:
    0  Credential Validation & DC Discovery
@@ -317,14 +317,14 @@ Phases:
    9  Domain Controllers Audit (SMB checks)
   10  DNS Records Enumeration
   11  Default Password Policy
-  12  Excel Report Generation
+  12  Markdown Report Generation
         """
     )
 
     parser.add_argument('-dc', '--dc', required=True,
                         help='Domain Controller IP or hostname')
     parser.add_argument('-d', '--domain', required=True,
-                        help='Domain name (e.g., contoso.local)')
+                        help='Domain name (e.g., yellowhak.local)')
     parser.add_argument('-u', '--username', required=True,
                         help='Domain admin username')
     parser.add_argument('-p', '--password', required=True,

@@ -32,7 +32,10 @@ def phase_3_privileged_groups(conn, base_dn, domain_sid, output_dir):
         members = []
         try:
             if grp['rid']:
-                search_filter = f'(objectSid={domain_sid}-{grp["rid"]})'
+                if grp.get('builtin'):
+                    search_filter = f'(objectSid=S-1-5-32-{grp["rid"]})'
+                else:
+                    search_filter = f'(objectSid={domain_sid}-{grp["rid"]})'
             else:
                 search_filter = f'(sAMAccountName={grp["name_en"]})'
 
@@ -115,7 +118,10 @@ def phase_4_group_members(conn, base_dn, output_dir):
     )
     entries = list(conn.entries)
 
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -125,7 +131,10 @@ def phase_4_group_members(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} groups with members")
 
@@ -198,7 +207,10 @@ def phase_5_groups(conn, base_dn, output_dir):
     )
     entries = list(conn.entries)
 
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -208,7 +220,10 @@ def phase_5_groups(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} groups")
 
@@ -257,7 +272,10 @@ def phase_6_ous(conn, base_dn, output_dir):
     )
     entries = list(conn.entries)
 
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -267,7 +285,10 @@ def phase_6_ous(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} OUs")
 
@@ -522,7 +543,10 @@ def phase_8_gpos(conn, base_dn, output_dir):
     )
     entries = list(conn.entries)
 
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -532,7 +556,10 @@ def phase_8_gpos(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} GPOs")
 

@@ -46,7 +46,7 @@ python3 adcheck.py -dc 10.0.0.1 -d contoso.local -u admin -p 'P@ss!' -o /tmp/aud
 
 ## Output
 
-- `output/ADCheck_<domain>_<timestamp>.xlsx` — Full Excel report
+- `output/ADCheck_<domain>_<timestamp>.md` — Full Markdown report
 - `output/adcheck_<timestamp>.log` — Detailed log file
 - `output/phase_*.json` — Intermediate JSON data per phase (crash resilience)
 

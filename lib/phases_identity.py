@@ -51,7 +51,10 @@ def phase_1_users(conn, base_dn, output_dir):
     entries = list(conn.entries)
 
     # Handle paged results
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -61,7 +64,10 @@ def phase_1_users(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} user accounts")
     now = datetime.now(tz=timezone.utc)
@@ -85,7 +91,12 @@ def phase_1_users(conn, base_dn, output_dir):
             acct_expire_days = days_since(account_expires_dt) if account_expires_dt else None
 
             enabled = not uac.get('ACCOUNTDISABLE', False)
-            locked = bool(safe_int(safe_attr(attrs, 'lockoutTime')))
+            # lockoutTime: ldap3 may return as datetime (non-None = locked)
+            lockout_raw = safe_attr(attrs, 'lockoutTime')
+            if isinstance(lockout_raw, datetime):
+                locked = True
+            else:
+                locked = safe_int(lockout_raw) != 0
 
             # Delegation
             allowed_delegate = safe_attr(attrs, 'msDS-AllowedToDelegateTo')
@@ -112,7 +123,7 @@ def phase_1_users(conn, base_dn, output_dir):
                 'pwdNeverExpires': uac.get('DONT_EXPIRE_PASSWORD', False),
                 'reversibleEncryption': uac.get('ENCRYPTED_TEXT_PWD_ALLOWED', False),
                 'smartcardRequired': uac.get('SMARTCARD_REQUIRED', False),
-                'delegationAllowed': not uac.get('NOT_DELEGATED', True),
+                'delegationAllowed': not uac.get('NOT_DELEGATED', False),
                 'desOnly': uac.get('USE_DES_KEY_ONLY', False),
                 'rc4': enc_types.get('RC4_HMAC', False),
                 'aes128': enc_types.get('AES128_CTS_HMAC_SHA1', False),
@@ -226,7 +237,10 @@ def phase_2_computers(conn, base_dn, output_dir):
     )
     entries = list(conn.entries)
 
-    cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+    try:
+        cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+    except (KeyError, TypeError, IndexError):
+        cookie = None
     while cookie:
         conn.search(
             search_base=base_dn,
@@ -236,7 +250,10 @@ def phase_2_computers(conn, base_dn, output_dir):
             paged_cookie=cookie,
         )
         entries.extend(conn.entries)
-        cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+        try:
+            cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+        except (KeyError, TypeError, IndexError):
+            cookie = None
 
     log.info(f"Found {len(entries)} computer accounts")
 

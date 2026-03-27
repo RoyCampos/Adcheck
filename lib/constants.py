@@ -60,18 +60,18 @@ GROUP_TYPE_MAP = {
 # Privileged Groups (by SID suffix or well-known name)
 # ============================================================================
 PRIVILEGED_GROUPS = [
-    {'rid': '544',  'name_en': 'Administrators',              'name_es': 'Administradores'},
-    {'rid': '519',  'name_en': 'Enterprise Admins',           'name_es': 'Administradores de Empresa'},
-    {'rid': '517',  'name_en': 'Cert Publishers',             'name_es': 'Publicadores de Certificados'},
-    {'rid': '551',  'name_en': 'Backup Operators',            'name_es': 'Operadores de Backup'},
-    {'rid': '518',  'name_en': 'Schema Admins',               'name_es': 'Administradores de Esquema'},
-    {'rid': '557',  'name_en': 'Incoming Forest Trust Builders', 'name_es': 'Constructores de Confianza de Bosque Entrante'},
-    {'rid': '527',  'name_en': 'Enterprise Key Admins',       'name_es': 'Administradores de Claves de Empresa'},
-    {'rid': '549',  'name_en': 'Server Operators',            'name_es': 'Operadores de Servidor'},
-    {'rid': '550',  'name_en': 'Print Operators',             'name_es': 'Operadores de Impresión'},
-    {'rid': None,   'name_en': 'DnsAdmins',                   'name_es': 'Administradores de DNS'},
-    {'rid': '548',  'name_en': 'Account Operators',           'name_es': 'Operadores de Cuenta'},
-    {'rid': '512',  'name_en': 'Domain Admins',               'name_es': 'Administradores de Dominio'},
+    {'rid': '544',  'builtin': True,  'name_en': 'Administrators',              'name_es': 'Administradores'},
+    {'rid': '519',  'builtin': False, 'name_en': 'Enterprise Admins',           'name_es': 'Administradores de Empresa'},
+    {'rid': '517',  'builtin': False, 'name_en': 'Cert Publishers',             'name_es': 'Publicadores de Certificados'},
+    {'rid': '551',  'builtin': True,  'name_en': 'Backup Operators',            'name_es': 'Operadores de Backup'},
+    {'rid': '518',  'builtin': False, 'name_en': 'Schema Admins',               'name_es': 'Administradores de Esquema'},
+    {'rid': '557',  'builtin': True,  'name_en': 'Incoming Forest Trust Builders', 'name_es': 'Constructores de Confianza de Bosque Entrante'},
+    {'rid': '527',  'builtin': False, 'name_en': 'Enterprise Key Admins',       'name_es': 'Administradores de Claves de Empresa'},
+    {'rid': '549',  'builtin': True,  'name_en': 'Server Operators',            'name_es': 'Operadores de Servidor'},
+    {'rid': '550',  'builtin': True,  'name_en': 'Print Operators',             'name_es': 'Operadores de Impresión'},
+    {'rid': None,   'builtin': False, 'name_en': 'DnsAdmins',                   'name_es': 'Administradores de DNS'},
+    {'rid': '548',  'builtin': True,  'name_en': 'Account Operators',           'name_es': 'Operadores de Cuenta'},
+    {'rid': '512',  'builtin': False, 'name_en': 'Domain Admins',               'name_es': 'Administradores de Dominio'},
 ]
 
 # ============================================================================
@@ -200,4 +200,5 @@ BANNER = r"""
                                                  
   Active Directory Security Audit Tool v2.0
   Enterprise-Grade | Kali Linux Edition
+  by 0xpRc
 """

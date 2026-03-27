@@ -1,452 +1,454 @@
 #!/usr/bin/env python3
 """
-AD-Check Excel Report Generator
-Phase 12: Multi-sheet Excel report with all audit data.
+AD-Check Markdown Report Generator
+Phase 12: Multi-section Markdown report with all audit data.
+by 0xpRc
 """
 
 import logging
 from datetime import datetime
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
 
 from .utils import print_phase_banner, Colors
 
 log = logging.getLogger('adcheck')
 
-# ============================================================================
-# Style Definitions
-# ============================================================================
-HEADER_FONT = Font(name='Calibri', bold=True, color='FFFFFF', size=11)
-HEADER_FILL = PatternFill('solid', fgColor='1F4E79')
-ALERT_FILL = PatternFill('solid', fgColor='FFC7CE')
-GOOD_FILL = PatternFill('solid', fgColor='C6EFCE')
-WARN_FILL = PatternFill('solid', fgColor='FFEB9C')
-BORDER = Border(
-    left=Side(style='thin', color='D9D9D9'),
-    right=Side(style='thin', color='D9D9D9'),
-    top=Side(style='thin', color='D9D9D9'),
-    bottom=Side(style='thin', color='D9D9D9'),
-)
-HEADER_ALIGNMENT = Alignment(horizontal='center', vertical='center', wrap_text=True)
-CELL_ALIGNMENT = Alignment(vertical='top', wrap_text=False)
+
+def _md_table(headers, rows, max_rows=None):
+    """Generate a Markdown table string."""
+    if not rows:
+        return '*No data collected.*\n'
+    
+    display_rows = rows[:max_rows] if max_rows else rows
+    
+    lines = []
+    lines.append('| ' + ' | '.join(str(h) for h in headers) + ' |')
+    lines.append('| ' + ' | '.join('---' for _ in headers) + ' |')
+    for row in display_rows:
+        cells = []
+        for val in row:
+            s = str(val) if val is not None else ''
+            # Escape pipe characters in cell values
+            s = s.replace('|', '\\|').replace('\n', ' ')
+            if len(s) > 80:
+                s = s[:77] + '...'
+            cells.append(s)
+        lines.append('| ' + ' | '.join(cells) + ' |')
+    
+    if max_rows and len(rows) > max_rows:
+        lines.append(f'\n> *Showing {max_rows} of {len(rows)} records. Full data in phase JSON files.*')
+    
+    return '\n'.join(lines) + '\n'
 
 
-def _add_header(ws, headers):
-    """Add styled header row to worksheet."""
-    for col, header in enumerate(headers, 1):
-        cell = ws.cell(row=1, column=col, value=header)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
-        cell.alignment = HEADER_ALIGNMENT
-        cell.border = BORDER
-    ws.freeze_panes = 'A2'
-    ws.auto_filter.ref = f'A1:{get_column_letter(len(headers))}1'
+def _bool_icon(val):
+    """Convert boolean to icon."""
+    return '⚠️ Yes' if val else '✅ No'
 
 
-def _auto_width(ws, max_width=50):
-    """Auto-adjust column widths."""
-    for col in ws.columns:
-        max_len = 0
-        col_letter = get_column_letter(col[0].column)
-        for cell in col[:100]:
-            try:
-                val = str(cell.value) if cell.value else ''
-                max_len = max(max_len, len(val))
-            except Exception:
-                pass
-        ws.column_dimensions[col_letter].width = min(max(max_len + 2, 10), max_width)
-
-
-def _write_rows(ws, data, keys, start_row=2):
-    """Write data rows from list of dicts."""
-    for r, item in enumerate(data, start_row):
-        for c, key in enumerate(keys, 1):
-            val = item.get(key, '')
-            if isinstance(val, bool):
-                val = 'Yes' if val else 'No'
-            elif isinstance(val, list):
-                val = '; '.join(str(v) for v in val)
-            cell = ws.cell(row=r, column=c, value=val)
-            cell.border = BORDER
-            cell.alignment = CELL_ALIGNMENT
+def _severity_icon(count, threshold=0):
+    """Return severity icon based on count."""
+    if count > threshold:
+        return f'🔴 {count}'
+    return f'🟢 {count}'
 
 
 # ============================================================================
-# Sheet Generators
+# Section Generators
 # ============================================================================
-def _sheet_summary(wb, all_data):
-    """Audit summary sheet."""
-    ws = wb.create_sheet('Resumen Auditoría', 0)
-    ws.sheet_properties.tabColor = '1F4E79'
+def _section_header(all_data):
+    """Report header and metadata."""
+    ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return f"""# 🛡️ AD-Check — Active Directory Security Audit Report
+### by 0xpRc
 
-    ws.cell(row=1, column=1, value='AD-Check Audit Report').font = Font(bold=True, size=16, color='1F4E79')
-    ws.cell(row=2, column=1, value=f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}')
-    ws.cell(row=3, column=1, value='').font = Font(size=8)
+| Field | Value |
+| --- | --- |
+| **Generated** | {ts} |
+| **Tool** | AD-Check v2.0 — Enterprise-Grade Kali Edition |
 
-    headers = ['Category', 'Metric', 'Count', 'Severity']
-    for c, h in enumerate(headers, 1):
-        cell = ws.cell(row=5, column=c, value=h)
-        cell.font = HEADER_FONT
-        cell.fill = HEADER_FILL
-        cell.border = BORDER
+---
 
-    row = 6
-    user_alerts = all_data.get('user_alerts', {})
-    comp_alerts = all_data.get('computer_alerts', {})
-
-    metrics = [
-        ('Users', 'Total Users', user_alerts.get('total', 0), 'INFO'),
-        ('Users', 'Enabled', user_alerts.get('enabled', 0), 'INFO'),
-        ('Users', 'Disabled', user_alerts.get('disabled', 0), 'INFO'),
-        ('Users', 'Password Never Expires', user_alerts.get('pwd_never_expires', 0), 'HIGH'),
-        ('Users', 'Reversible Encryption', user_alerts.get('reversible_enc', 0), 'CRITICAL'),
-        ('Users', 'DES Only Kerberos', user_alerts.get('des_only', 0), 'CRITICAL'),
-        ('Users', 'RC4 Kerberos', user_alerts.get('rc4', 0), 'HIGH'),
-        ('Users', 'No Pre-Auth', user_alerts.get('no_preauth', 0), 'CRITICAL'),
-        ('Users', 'Password Age > 42d', user_alerts.get('pwd_age_gt42', 0), 'MEDIUM'),
-        ('Users', 'Locked', user_alerts.get('locked', 0), 'MEDIUM'),
-        ('Users', 'Never Logged In', user_alerts.get('never_logged_in', 0), 'LOW'),
-        ('Users', 'Inactive > 90d', user_alerts.get('inactive_90d', 0), 'MEDIUM'),
-        ('Users', 'Password Not Required', user_alerts.get('pwd_not_required', 0), 'CRITICAL'),
-        ('Users', 'Unconstrained Delegation', user_alerts.get('unconstrained_delegation', 0), 'CRITICAL'),
-        ('Users', 'SID History', user_alerts.get('sid_history', 0), 'HIGH'),
-        ('Computers', 'Total', comp_alerts.get('total', 0), 'INFO'),
-        ('Computers', 'Unconstrained Delegation', comp_alerts.get('unconstrained', 0), 'CRITICAL'),
-        ('Computers', 'Constrained Delegation', comp_alerts.get('constrained', 0), 'MEDIUM'),
-        ('Computers', 'SID History', comp_alerts.get('sid_history', 0), 'HIGH'),
-        ('Computers', 'Inactive > 90d', comp_alerts.get('inactive_90d', 0), 'MEDIUM'),
-        ('Computers', 'Password Age > 30d', comp_alerts.get('pwd_age_30d', 0), 'HIGH'),
-        ('Computers', 'Unsupported OS', comp_alerts.get('unsupported_os', 0), 'CRITICAL'),
-    ]
-
-    severity_fills = {'CRITICAL': ALERT_FILL, 'HIGH': WARN_FILL, 'MEDIUM': WARN_FILL,
-                      'LOW': GOOD_FILL, 'INFO': PatternFill()}
-    for cat, metric, count, sev in metrics:
-        ws.cell(row=row, column=1, value=cat).border = BORDER
-        ws.cell(row=row, column=2, value=metric).border = BORDER
-        c = ws.cell(row=row, column=3, value=count)
-        c.border = BORDER
-        if count > 0 and sev in ('CRITICAL', 'HIGH'):
-            c.fill = severity_fills[sev]
-        s = ws.cell(row=row, column=4, value=sev)
-        s.border = BORDER
-        s.fill = severity_fills.get(sev, PatternFill())
-        row += 1
-
-    _auto_width(ws)
+"""
 
 
-def _sheet_users(wb, users):
-    """Users detail sheet."""
-    ws = wb.create_sheet('Usuarios')
-    ws.sheet_properties.tabColor = '2E75B6'
-    headers = ['Username', 'Display Name', 'Enabled', 'Pwd Change Required',
-               'Cannot Change Pwd', 'Pwd Never Expires', 'Reversible Encryption',
-               'Smartcard Required', 'Delegation Allowed', 'DES Only', 'RC4',
-               'AES-128', 'AES-256', 'No Pre-Auth', 'Never Logged In',
-               'Logon Age (days)', 'Password Age (days)', 'Inactive > 90d',
-               'Pwd Age > 42d', 'Locked', 'Pwd Expired', 'Pwd Not Required',
-               'Delegation Type', 'Delegation Protocol', 'Delegation Services',
-               'Logon Workstations', 'AdminCount', 'Primary GroupID', 'SID',
-               'SID History', 'Description', 'Last Logon', 'Pwd Last Set',
-               'Account Expires', 'Account Expires (days)', 'Email',
-               'HomeDirectory', 'ProfilePath', 'ScriptPath',
-               'whenCreated', 'whenChanged', 'DistinguishedName', 'CanonicalName']
-    keys = ['sAMAccountName', 'displayName', 'enabled', 'pwdChangeRequired',
-            'cannotChangePwd', 'pwdNeverExpires', 'reversibleEncryption',
-            'smartcardRequired', 'delegationAllowed', 'desOnly', 'rc4',
-            'aes128', 'aes256', 'noPreauth', 'neverLoggedIn',
-            'logonAgeDays', 'pwdAgeDays', 'inactive90d',
-            'pwdAge42d', 'locked', 'pwdExpired', 'pwdNotRequired',
-            'delegationType', 'delegationProtocol', 'delegationServices',
-            'logonWorkstations', 'adminCount', 'primaryGroupID', 'SID',
-            'SIDHistory', 'description', 'lastLogon', 'pwdLastSet',
-            'accountExpires', 'accountExpiresDays', 'mail',
-            'homeDirectory', 'profilePath', 'scriptPath',
-            'whenCreated', 'whenChanged', 'distinguishedName', 'canonicalName']
-    _add_header(ws, headers)
-    _write_rows(ws, users, keys)
-    _auto_width(ws)
+def _section_summary(all_data):
+    """Executive summary with risk counts."""
+    ua = all_data.get('user_alerts', {})
+    ca = all_data.get('computer_alerts', {})
+    
+    return f"""## 📊 Executive Summary
+
+### User Accounts
+
+| Metric | Count | Risk |
+| --- | --- | --- |
+| Total Users | {ua.get('total', 0)} | ℹ️ |
+| Enabled | {ua.get('enabled', 0)} | ℹ️ |
+| Disabled | {ua.get('disabled', 0)} | ℹ️ |
+| Password Never Expires | {_severity_icon(ua.get('pwd_never_expires', 0))} | HIGH |
+| Reversible Encryption | {_severity_icon(ua.get('reversible_enc', 0))} | CRITICAL |
+| DES Only Kerberos | {_severity_icon(ua.get('des_only', 0))} | CRITICAL |
+| RC4 Kerberos | {_severity_icon(ua.get('rc4', 0))} | HIGH |
+| No Pre-Authentication | {_severity_icon(ua.get('no_preauth', 0))} | CRITICAL |
+| Password Age > 42 days | {_severity_icon(ua.get('pwd_age_gt42', 0))} | MEDIUM |
+| Locked Accounts | {_severity_icon(ua.get('locked', 0))} | MEDIUM |
+| Never Logged In | {_severity_icon(ua.get('never_logged_in', 0))} | LOW |
+| Inactive > 90 days | {_severity_icon(ua.get('inactive_90d', 0))} | MEDIUM |
+| Password Not Required | {_severity_icon(ua.get('pwd_not_required', 0))} | CRITICAL |
+| Unconstrained Delegation | {_severity_icon(ua.get('unconstrained_delegation', 0))} | CRITICAL |
+| SID History Present | {_severity_icon(ua.get('sid_history', 0))} | HIGH |
+
+### Computer Accounts
+
+| Metric | Count | Risk |
+| --- | --- | --- |
+| Total Computers | {ca.get('total', 0)} | ℹ️ |
+| Unconstrained Delegation | {_severity_icon(ca.get('unconstrained', 0))} | CRITICAL |
+| Constrained Delegation | {_severity_icon(ca.get('constrained', 0))} | MEDIUM |
+| SID History Present | {_severity_icon(ca.get('sid_history', 0))} | HIGH |
+| Inactive > 90 days | {_severity_icon(ca.get('inactive_90d', 0))} | MEDIUM |
+| Password Age > 30 days | {_severity_icon(ca.get('pwd_age_30d', 0))} | HIGH |
+| Unsupported OS | {_severity_icon(ca.get('unsupported_os', 0))} | CRITICAL |
+
+---
+
+"""
 
 
-def _sheet_group_members(wb, members):
-    """Group membership sheet."""
-    ws = wb.create_sheet('Miembros de Grupo')
-    ws.sheet_properties.tabColor = '548235'
-    headers = ['Group Name', 'Member Name', 'Username', 'Account Type']
-    keys = ['groupName', 'memberName', 'sAMAccountName', 'accountType']
-    _add_header(ws, headers)
-    _write_rows(ws, members, keys)
-    _auto_width(ws)
-
-
-def _sheet_groups(wb, groups):
-    """Groups detail sheet."""
-    ws = wb.create_sheet('Grupos')
-    ws.sheet_properties.tabColor = '7030A0'
-    headers = ['Name', 'AdminCount', 'Category', 'Scope', 'Managed By',
-               'SID', 'SID History', 'Description', 'whenCreated',
-               'whenChanged', 'DistinguishedName', 'CanonicalName']
-    keys = ['name', 'adminCount', 'groupCategory', 'groupScope', 'managedBy',
-            'SID', 'SIDHistory', 'description', 'whenCreated',
-            'whenChanged', 'distinguishedName', 'canonicalName']
-    _add_header(ws, headers)
-    _write_rows(ws, groups, keys)
-    _auto_width(ws)
-
-
-def _sheet_ous(wb, ous):
-    """OUs sheet."""
-    ws = wb.create_sheet('OUs')
-    ws.sheet_properties.tabColor = 'BF8F00'
-    headers = ['Name', 'Depth', 'Description', 'whenCreated', 'whenChanged',
-               'DistinguishedName', 'gPLink', 'gPOptions']
-    keys = ['name', 'depth', 'description', 'whenCreated', 'whenChanged',
-            'distinguishedName', 'gPLink', 'gPOptions']
-    _add_header(ws, headers)
-    _write_rows(ws, ous, keys)
-    _auto_width(ws)
-
-
-def _sheet_acls(wb, acls):
-    """ACLs sheet."""
-    ws = wb.create_sheet('ACLs')
-    ws.sheet_properties.tabColor = 'C00000'
-    headers = ['Name', 'Type', 'Object Type Name', 'Inherited Object Type',
-               'AD Rights', 'Access Control', 'Identity Reference',
-               'Owner Name', 'DistinguishedName']
-    keys = ['name', 'type', 'objectTypeName', 'inheritedObjectType',
-            'adRights', 'accessControl', 'identityReference',
-            'ownerName', 'distinguishedName']
-    _add_header(ws, headers)
-    _write_rows(ws, acls, keys)
-    _auto_width(ws)
-
-
-def _sheet_computers(wb, computers):
-    """Computers sheet."""
-    ws = wb.create_sheet('Computadoras')
-    ws.sheet_properties.tabColor = '00B050'
-    headers = ['Name', 'DNS Hostname', 'Enabled', 'IPv4', 'Operating System',
-               'Logon Age (days)', 'Password Age (days)', 'Inactive > 90d',
-               'Pwd Age > 30d', 'Delegation Type', 'Delegation Protocol',
-               'Delegation Services', 'Username', 'Primary GroupID', 'SID',
-               'SID History', 'Description', 'Last Logon', 'Pwd Last Set',
-               'whenCreated', 'whenChanged', 'DistinguishedName']
-    keys = ['name', 'dnsHostName', 'enabled', 'ipv4', 'operatingSystem',
-            'logonAgeDays', 'pwdAgeDays', 'inactive90d',
-            'pwdAge30d', 'delegationType', 'delegationProtocol',
-            'delegationServices', 'sAMAccountName', 'primaryGroupID', 'SID',
-            'SIDHistory', 'description', 'lastLogon', 'pwdLastSet',
-            'whenCreated', 'whenChanged', 'distinguishedName']
-    _add_header(ws, headers)
-    _write_rows(ws, computers, keys)
-    _auto_width(ws)
-
-
-def _sheet_password_policy(wb, policy):
-    """Default password policy sheet."""
-    ws = wb.create_sheet('Política Contraseñas')
-    ws.sheet_properties.tabColor = 'FF6600'
-    headers = ['Setting', 'Value']
-    _add_header(ws, headers)
-    rows = [
-        ('Minimum Password Length', policy.get('minPwdLength', '')),
-        ('Maximum Password Age (days)', policy.get('maxPwdAgeDays', '')),
-        ('Minimum Password Age (days)', policy.get('minPwdAgeDays', '')),
-        ('Password History Length', policy.get('pwdHistoryLength', '')),
-        ('Lockout Threshold', policy.get('lockoutThreshold', '')),
-        ('Lockout Duration (minutes)', policy.get('lockoutDurationMinutes', '')),
-        ('Lockout Observation Window (minutes)', policy.get('lockoutObservationMinutes', '')),
-        ('Complexity Required', 'Yes' if policy.get('complexityEnabled') else 'No'),
-        ('Reversible Encryption', 'Yes' if policy.get('reversibleEncryption') else 'No'),
-    ]
-    for r, (setting, value) in enumerate(rows, 2):
-        ws.cell(row=r, column=1, value=setting).border = BORDER
-        ws.cell(row=r, column=2, value=value).border = BORDER
-    _auto_width(ws)
-
-
-def _sheet_gpos(wb, gpos):
-    """GPOs sheet."""
-    ws = wb.create_sheet('GPOs')
-    ws.sheet_properties.tabColor = '4472C4'
-    headers = ['Display Name', 'Name', 'whenCreated', 'whenChanged',
-               'DistinguishedName', 'FilePath']
-    keys = ['displayName', 'name', 'whenCreated', 'whenChanged',
-            'distinguishedName', 'filePath']
-    _add_header(ws, headers)
-    _write_rows(ws, gpos, keys)
-    _auto_width(ws)
-
-
-def _sheet_dcs(wb, dcs):
-    """Domain Controllers sheet."""
-    ws = wb.create_sheet('Controladores Dominio')
-    ws.sheet_properties.tabColor = '4B0082'
-    headers = ['Domain', 'Site', 'Name', 'IPv4', 'Operating System', 'Hostname',
-               'Infrastructure', 'Naming', 'Schema', 'RID', 'PDC',
-               'SMB Port Open', 'SMB1 (NT LM 0.12)', 'SMB2', 'SMB3', 'SMB Signing']
-    keys = ['domain', 'site', 'name', 'ipv4', 'operatingSystem', 'hostname',
-            'infrastructure', 'naming', 'schema', 'rid', 'pdc',
-            'smbPortOpen', 'smb1', 'smb2', 'smb3', 'smbSigning']
-    _add_header(ws, headers)
-    _write_rows(ws, dcs, keys)
-    _auto_width(ws)
-
-
-def _sheet_dns(wb, records):
-    """DNS records sheet."""
-    ws = wb.create_sheet('Registros DNS')
-    ws.sheet_properties.tabColor = '00B0F0'
-    headers = ['Zone Name', 'Name', 'Record Type', 'Data', 'TTL', 'Age',
-               'Timestamp', 'Serial', 'whenCreated', 'whenChanged',
-               'Advanced View Only', 'DistinguishedName']
-    keys = ['zoneName', 'name', 'recordType', 'data', 'ttl', 'age',
-            'timestamp', 'serial', 'whenCreated', 'whenChanged',
-            'showInAdvancedViewOnly', 'distinguishedName']
-    _add_header(ws, headers)
-    _write_rows(ws, records, keys)
-    _auto_width(ws)
-
-
-def _sheet_privileged_groups(wb, priv_groups):
-    """Privileged groups summary sheet."""
-    ws = wb.create_sheet('Grupos Privilegiados')
-    ws.sheet_properties.tabColor = 'FF0000'
-    headers = ['Group Name (EN)', 'Group Name (ES)', 'Member Count',
-               'Member', 'Username', 'Account Type']
-    _add_header(ws, headers)
-    row = 2
-    for grp in priv_groups:
-        if grp['members']:
-            for m in grp['members']:
-                ws.cell(row=row, column=1, value=grp['groupName']).border = BORDER
-                ws.cell(row=row, column=2, value=grp['groupNameES']).border = BORDER
-                ws.cell(row=row, column=3, value=grp['memberCount']).border = BORDER
-                ws.cell(row=row, column=4, value=m.get('displayName', '')).border = BORDER
-                ws.cell(row=row, column=5, value=m.get('sAMAccountName', '')).border = BORDER
-                ws.cell(row=row, column=6, value=m.get('accountType', '')).border = BORDER
-                row += 1
-        else:
-            ws.cell(row=row, column=1, value=grp['groupName']).border = BORDER
-            ws.cell(row=row, column=2, value=grp['groupNameES']).border = BORDER
-            ws.cell(row=row, column=3, value=0).border = BORDER
-            ws.cell(row=row, column=4, value='(No members)').border = BORDER
-            row += 1
-    _auto_width(ws)
-
-
-def _sheet_unsupported_os(wb, computers):
-    """Unsupported OS sheet."""
-    ws = wb.create_sheet('SO Sin Soporte')
-    ws.sheet_properties.tabColor = 'FF4444'
-    headers = ['Name', 'DNS Hostname', 'IPv4', 'Operating System',
-               'Last Logon', 'DistinguishedName']
-    _add_header(ws, headers)
-    row = 2
-    for comp in computers:
-        if comp.get('unsupportedOS'):
-            ws.cell(row=row, column=1, value=comp['name']).border = BORDER
-            ws.cell(row=row, column=2, value=comp['dnsHostName']).border = BORDER
-            ws.cell(row=row, column=3, value=comp['ipv4']).border = BORDER
-            c = ws.cell(row=row, column=4, value=comp['operatingSystem'])
-            c.border = BORDER
-            c.fill = ALERT_FILL
-            ws.cell(row=row, column=5, value=comp['lastLogon']).border = BORDER
-            ws.cell(row=row, column=6, value=comp['distinguishedName']).border = BORDER
-            row += 1
-    _auto_width(ws)
-
-
-def _sheet_user_alerts(wb, users):
-    """User alerts sheet — flagged accounts only."""
-    ws = wb.create_sheet('Alertas Usuarios')
-    ws.sheet_properties.tabColor = 'FF8800'
-    headers = ['Username', 'Issue', 'Detail', 'DistinguishedName']
-    _add_header(ws, headers)
-    row = 2
+def _section_user_alerts(all_data):
+    """Flagged user accounts."""
+    users = all_data.get('users', [])
+    if not users:
+        return ''
+    
     checks = [
-        ('pwdNeverExpires', 'Password Never Expires'),
-        ('reversibleEncryption', 'Reversible Encryption'),
-        ('desOnly', 'DES Only Kerberos'),
-        ('noPreauth', 'No Pre-Authentication'),
-        ('pwdNotRequired', 'Password Not Required'),
-        ('pwdAge42d', 'Password Age > 42 days'),
-        ('inactive90d', 'Inactive > 90 days'),
-        ('locked', 'Account Locked'),
+        ('pwdNeverExpires', '🔴 Pwd Never Expires'),
+        ('reversibleEncryption', '🔴 Reversible Encryption'),
+        ('desOnly', '🔴 DES Only Kerberos'),
+        ('noPreauth', '🔴 No Pre-Auth'),
+        ('pwdNotRequired', '🔴 Pwd Not Required'),
+        ('pwdAge42d', '🟡 Pwd Age > 42d'),
+        ('inactive90d', '🟡 Inactive > 90d'),
+        ('locked', '🟡 Locked'),
     ]
+    
+    rows = []
     for user in users:
         for key, issue in checks:
             if user.get(key):
-                ws.cell(row=row, column=1, value=user['sAMAccountName']).border = BORDER
-                c = ws.cell(row=row, column=2, value=issue)
-                c.border = BORDER
-                c.fill = ALERT_FILL
                 detail = ''
                 if 'Age' in issue:
                     detail = f"{user.get('pwdAgeDays', '')} days"
                 elif 'Inactive' in issue:
-                    detail = f"{user.get('logonAgeDays', '')} days since last logon"
-                ws.cell(row=row, column=3, value=detail).border = BORDER
-                ws.cell(row=row, column=4, value=user['distinguishedName']).border = BORDER
-                row += 1
-    _auto_width(ws)
+                    detail = f"{user.get('logonAgeDays', '')} days"
+                rows.append((user['sAMAccountName'], issue, detail))
+    
+    if not rows:
+        return ''
+    
+    md = '## ⚠️ User Account Alerts\n\n'
+    md += _md_table(['Username', 'Issue', 'Detail'], rows, max_rows=200)
+    md += '\n---\n\n'
+    return md
+
+
+def _section_privileged_groups(all_data):
+    """Privileged groups and their members."""
+    groups = all_data.get('privileged_groups', [])
+    if not groups:
+        return ''
+    
+    md = '## 👑 Privileged Groups\n\n'
+    
+    for grp in groups:
+        count = grp.get('memberCount', 0)
+        icon = '🔴' if count > 5 else ('🟡' if count > 0 else '🟢')
+        md += f"### {icon} {grp['groupName']} ({grp['groupNameES']}) — {count} members\n\n"
+        
+        if grp.get('members'):
+            rows = [(m.get('sAMAccountName', ''), m.get('displayName', ''),
+                     m.get('accountType', '')) for m in grp['members']]
+            md += _md_table(['Username', 'Display Name', 'Type'], rows)
+        else:
+            md += '*No members or group not found.*\n'
+        md += '\n'
+    
+    md += '---\n\n'
+    return md
+
+
+def _section_password_policy(all_data):
+    """Default domain password policy."""
+    policy = all_data.get('password_policy', {})
+    if not policy:
+        return ''
+    
+    return f"""## 🔐 Default Domain Password Policy
+
+| Setting | Value |
+| --- | --- |
+| Minimum Password Length | {policy.get('minPwdLength', 'N/A')} |
+| Maximum Password Age (days) | {policy.get('maxPwdAgeDays', 'N/A')} |
+| Minimum Password Age (days) | {policy.get('minPwdAgeDays', 'N/A')} |
+| Password History Length | {policy.get('pwdHistoryLength', 'N/A')} |
+| Lockout Threshold | {policy.get('lockoutThreshold', 'N/A')} |
+| Lockout Duration (min) | {policy.get('lockoutDurationMinutes', 'N/A')} |
+| Lockout Observation (min) | {policy.get('lockoutObservationMinutes', 'N/A')} |
+| Complexity Required | {'✅ Yes' if policy.get('complexityEnabled') else '⚠️ No'} |
+| Reversible Encryption | {_bool_icon(policy.get('reversibleEncryption'))} |
+
+---
+
+"""
+
+
+def _section_domain_controllers(all_data):
+    """Domain Controllers."""
+    dcs = all_data.get('domain_controllers', [])
+    if not dcs:
+        return ''
+    
+    md = '## 🖥️ Domain Controllers\n\n'
+    rows = []
+    for dc in dcs:
+        roles = []
+        if dc.get('pdc'): roles.append('PDC')
+        if dc.get('rid'): roles.append('RID')
+        if dc.get('schema'): roles.append('Schema')
+        if dc.get('naming'): roles.append('Naming')
+        if dc.get('infrastructure'): roles.append('Infra')
+        role_str = ', '.join(roles) if roles else '-'
+        
+        smb_vers = []
+        if dc.get('smb1'): smb_vers.append('SMBv1 ⚠️')
+        if dc.get('smb2'): smb_vers.append('SMBv2')
+        if dc.get('smb3'): smb_vers.append('SMBv3')
+        
+        rows.append((
+            dc.get('name', ''),
+            dc.get('ipv4', ''),
+            dc.get('operatingSystem', ''),
+            dc.get('site', ''),
+            role_str,
+            ' / '.join(smb_vers),
+            dc.get('smbSigning', ''),
+        ))
+    
+    md += _md_table(
+        ['Name', 'IPv4', 'OS', 'Site', 'FSMO Roles', 'SMB', 'Signing'],
+        rows
+    )
+    md += '\n---\n\n'
+    return md
+
+
+def _section_unsupported_os(all_data):
+    """Unsupported OS computers."""
+    computers = all_data.get('computers', [])
+    unsupported = [c for c in computers if c.get('unsupportedOS')]
+    if not unsupported:
+        return ''
+    
+    md = f'## 🚨 Unsupported Operating Systems ({len(unsupported)} found)\n\n'
+    rows = [(c['name'], c.get('dnsHostName', ''), c.get('ipv4', ''),
+             c.get('operatingSystem', ''), c.get('lastLogon', ''))
+            for c in unsupported]
+    md += _md_table(['Name', 'Hostname', 'IPv4', 'OS', 'Last Logon'], rows)
+    md += '\n---\n\n'
+    return md
+
+
+def _section_users(all_data):
+    """Full user listing (top 500)."""
+    users = all_data.get('users', [])
+    if not users:
+        return ''
+    
+    md = f'## 👤 User Accounts ({len(users)} total)\n\n'
+    rows = [(u['sAMAccountName'], u.get('displayName', ''),
+             '✅' if u.get('enabled') else '❌',
+             _bool_icon(u.get('pwdNeverExpires')),
+             u.get('pwdAgeDays', ''),
+             u.get('logonAgeDays', ''),
+             u.get('delegationType', ''),
+             u.get('lastLogon', ''))
+            for u in users]
+    md += _md_table(
+        ['Username', 'Display Name', 'Enabled', 'Pwd Never Expires',
+         'Pwd Age (d)', 'Logon Age (d)', 'Delegation', 'Last Logon'],
+        rows, max_rows=500
+    )
+    md += '\n---\n\n'
+    return md
+
+
+def _section_computers(all_data):
+    """Computer accounts."""
+    computers = all_data.get('computers', [])
+    if not computers:
+        return ''
+    
+    md = f'## 💻 Computer Accounts ({len(computers)} total)\n\n'
+    rows = [(c['name'], c.get('dnsHostName', ''),
+             '✅' if c.get('enabled') else '❌',
+             c.get('operatingSystem', ''),
+             c.get('ipv4', ''),
+             c.get('pwdAgeDays', ''),
+             c.get('delegationType', ''))
+            for c in computers]
+    md += _md_table(
+        ['Name', 'Hostname', 'Enabled', 'OS', 'IPv4', 'Pwd Age (d)', 'Delegation'],
+        rows, max_rows=500
+    )
+    md += '\n---\n\n'
+    return md
+
+
+def _section_groups(all_data):
+    """Groups."""
+    groups = all_data.get('groups', [])
+    if not groups:
+        return ''
+    
+    md = f'## 👥 Groups ({len(groups)} total)\n\n'
+    rows = [(g['name'], g.get('groupScope', ''), g.get('groupCategory', ''),
+             g.get('adminCount', ''), g.get('managedBy', ''),
+             g.get('description', ''))
+            for g in groups]
+    md += _md_table(
+        ['Name', 'Scope', 'Category', 'AdminCount', 'Managed By', 'Description'],
+        rows, max_rows=200
+    )
+    md += '\n---\n\n'
+    return md
+
+
+def _section_group_members(all_data):
+    """Group memberships."""
+    members = all_data.get('group_members', [])
+    if not members:
+        return ''
+    
+    md = f'## 🔗 Group Memberships ({len(members)} total)\n\n'
+    rows = [(m['groupName'], m.get('memberName', ''),
+             m.get('sAMAccountName', ''), m.get('accountType', ''))
+            for m in members]
+    md += _md_table(
+        ['Group', 'Member', 'Username', 'Type'],
+        rows, max_rows=500
+    )
+    md += '\n---\n\n'
+    return md
+
+
+def _section_ous(all_data):
+    """Organizational Units."""
+    ous = all_data.get('ous', [])
+    if not ous:
+        return ''
+    
+    md = f'## 🏢 Organizational Units ({len(ous)} total)\n\n'
+    rows = [(o['name'], o.get('depth', ''), o.get('description', ''),
+             o.get('gPLink', ''), o.get('distinguishedName', ''))
+            for o in ous]
+    md += _md_table(['Name', 'Depth', 'Description', 'GPO Links', 'DN'], rows)
+    md += '\n---\n\n'
+    return md
+
+
+def _section_gpos(all_data):
+    """GPOs."""
+    gpos = all_data.get('gpos', [])
+    if not gpos:
+        return ''
+    
+    md = f'## 📋 Group Policy Objects ({len(gpos)} total)\n\n'
+    rows = [(g.get('displayName', ''), g.get('name', ''),
+             g.get('whenCreated', ''), g.get('whenChanged', ''),
+             g.get('filePath', ''))
+            for g in gpos]
+    md += _md_table(['Display Name', 'GUID', 'Created', 'Modified', 'File Path'], rows)
+    md += '\n---\n\n'
+    return md
+
+
+def _section_acls(all_data):
+    """ACLs summary."""
+    acls = all_data.get('acls', [])
+    if not acls:
+        return ''
+    
+    md = f'## 🔒 ACL Enumeration ({len(acls)} ACEs)\n\n'
+    # Show only non-inherited, non-standard ACEs for brevity
+    interesting = [a for a in acls if a.get('inheritedObjectType') == 'Explicit']
+    
+    if interesting:
+        md += f'### Explicit (Non-Inherited) ACEs ({len(interesting)})\n\n'
+        rows = [(a.get('name', ''), a.get('accessControl', ''),
+                 a.get('adRights', ''), a.get('identityReference', ''),
+                 a.get('distinguishedName', ''))
+                for a in interesting]
+        md += _md_table(
+            ['Object', 'Access', 'Rights', 'Identity', 'DN'],
+            rows, max_rows=200
+        )
+    else:
+        md += '*No explicit ACEs found.*\n'
+    
+    md += '\n---\n\n'
+    return md
+
+
+def _section_dns(all_data):
+    """DNS Records."""
+    records = all_data.get('dns_records', [])
+    if not records:
+        return ''
+    
+    md = f'## 🌐 DNS Records ({len(records)} total)\n\n'
+    rows = [(r.get('zoneName', ''), r.get('name', ''),
+             r.get('recordType', ''), r.get('data', ''),
+             r.get('ttl', ''))
+            for r in records]
+    md += _md_table(
+        ['Zone', 'Name', 'Type', 'Data', 'TTL'],
+        rows, max_rows=500
+    )
+    md += '\n---\n\n'
+    return md
 
 
 # ============================================================================
 # Main Report Generator
 # ============================================================================
-def generate_excel_report(all_data, output_path):
-    """Generate the full Excel report from all phase data."""
-    print_phase_banner(12, 'Excel Report Generation')
-    log.info(f"Generating Excel report: {output_path}")
+def generate_markdown_report(all_data, output_path):
+    """Generate the full Markdown report from all phase data."""
+    print_phase_banner(12, 'Markdown Report Generation')
+    log.info(f"Generating Markdown report: {output_path}")
 
-    wb = Workbook()
-    # Remove default sheet
-    if 'Sheet' in wb.sheetnames:
-        del wb['Sheet']
+    sections = [
+        _section_header(all_data),
+        _section_summary(all_data),
+        _section_user_alerts(all_data),
+        _section_privileged_groups(all_data),
+        _section_password_policy(all_data),
+        _section_domain_controllers(all_data),
+        _section_unsupported_os(all_data),
+        _section_users(all_data),
+        _section_computers(all_data),
+        _section_groups(all_data),
+        _section_group_members(all_data),
+        _section_ous(all_data),
+        _section_gpos(all_data),
+        _section_acls(all_data),
+        _section_dns(all_data),
+    ]
 
-    # Build all sheets
-    _sheet_summary(wb, all_data)
+    report = ''.join(s for s in sections if s)
+    report += f'\n---\n*Report generated by AD-Check v2.0 — by 0xpRc*\n'
 
-    if 'users' in all_data:
-        _sheet_users(wb, all_data['users'])
-        _sheet_user_alerts(wb, all_data['users'])
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write(report)
 
-    if 'group_members' in all_data:
-        _sheet_group_members(wb, all_data['group_members'])
-
-    if 'groups' in all_data:
-        _sheet_groups(wb, all_data['groups'])
-
-    if 'ous' in all_data:
-        _sheet_ous(wb, all_data['ous'])
-
-    if 'acls' in all_data:
-        _sheet_acls(wb, all_data['acls'])
-
-    if 'computers' in all_data:
-        _sheet_computers(wb, all_data['computers'])
-        _sheet_unsupported_os(wb, all_data['computers'])
-
-    if 'password_policy' in all_data:
-        _sheet_password_policy(wb, all_data['password_policy'])
-
-    if 'gpos' in all_data:
-        _sheet_gpos(wb, all_data['gpos'])
-
-    if 'domain_controllers' in all_data:
-        _sheet_dcs(wb, all_data['domain_controllers'])
-
-    if 'dns_records' in all_data:
-        _sheet_dns(wb, all_data['dns_records'])
-
-    if 'privileged_groups' in all_data:
-        _sheet_privileged_groups(wb, all_data['privileged_groups'])
-
-    wb.save(output_path)
-    log.info(f"{Colors.GREEN}✓ Excel report saved: {output_path}{Colors.RESET}")
-    log.info(f"  Sheets: {', '.join(wb.sheetnames)}")
+    log.info(f"{Colors.GREEN}✓ Markdown report saved: {output_path}{Colors.RESET}")
     return output_path

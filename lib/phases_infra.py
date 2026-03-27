@@ -336,7 +336,10 @@ def phase_10_dns_records(conn, base_dn, output_dir):
             )
             entries = list(conn.entries)
 
-            cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+            try:
+                cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+            except (KeyError, TypeError, IndexError):
+                cookie = None
             while cookie:
                 conn.search(
                     search_base=zone_dn,
@@ -346,7 +349,10 @@ def phase_10_dns_records(conn, base_dn, output_dir):
                     paged_cookie=cookie,
                 )
                 entries.extend(conn.entries)
-                cookie = conn.result.get('controls', {}).get('1.2.840.113556.1.4.319', {}).get('value', {}).get('cookie')
+                try:
+                    cookie = conn.result['controls']['1.2.840.113556.1.4.319']['value']['cookie']
+                except (KeyError, TypeError, IndexError):
+                    cookie = None
 
             for entry in entries:
                 try:

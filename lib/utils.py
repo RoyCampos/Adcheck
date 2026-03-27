@@ -122,12 +122,20 @@ def sid_history_to_str(sid_history):
 # ============================================================================
 def filetime_to_datetime(filetime):
     """Convert Windows FILETIME (100-nanosec since 1601) to datetime."""
-    if not filetime or filetime == 0 or filetime == 0x7FFFFFFFFFFFFFFF:
+    if filetime is None:
         return None
+    # ldap3 may return datetime objects directly
+    if isinstance(filetime, datetime):
+        if filetime.tzinfo is None:
+            return filetime.replace(tzinfo=timezone.utc)
+        return filetime
     try:
         ft = int(filetime)
-        if ft <= 0 or ft == 0x7FFFFFFFFFFFFFFF:
-            return None
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if ft <= 0 or ft == 0x7FFFFFFFFFFFFFFF:
+        return None
+    try:
         timestamp = (ft - FILETIME_EPOCH_DIFF) / 10000000
         return datetime.fromtimestamp(timestamp, tz=timezone.utc)
     except (OSError, ValueError, OverflowError):
@@ -242,8 +250,10 @@ def parse_group_type(gt_value):
 # ============================================================================
 def parse_account_expires(value):
     """Parse accountExpires to datetime, None if never/unset."""
-    if not value:
+    if value is None:
         return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     try:
         v = int(value)
         if v == 0 or v == 0x7FFFFFFFFFFFFFFF or v == 9223372036854775807:
@@ -272,7 +282,9 @@ def resolve_ipv4(hostname):
 def safe_attr(entry, attr, default=''):
     """Safely extract an attribute from an LDAP entry."""
     try:
-        val = entry.get(attr) or entry.get(attr.lower())
+        val = entry.get(attr)
+        if val is None:
+            val = entry.get(attr.lower())
         if val is None:
             return default
         if isinstance(val, list):
@@ -289,6 +301,8 @@ def safe_attr(entry, attr, default=''):
 def safe_int(value, default=0):
     """Safely convert value to int."""
     if value is None or value == '' or value == []:
+        return default
+    if isinstance(value, (datetime, timedelta)):
         return default
     try:
         return int(value)
@@ -321,6 +335,9 @@ def ad_interval_to_minutes(value):
     """Convert AD interval (100-nanosecond, negative) to minutes."""
     if not value:
         return 0
+    # ldap3 may return timedelta objects directly
+    if isinstance(value, timedelta):
+        return abs(value.total_seconds()) / 60
     try:
         v = abs(int(value))
         return v / 10000000 / 60
